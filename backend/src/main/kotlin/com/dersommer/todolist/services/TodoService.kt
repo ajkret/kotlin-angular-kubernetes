@@ -6,7 +6,6 @@ import com.dersommer.todolist.repositories.TaskRepository
 import com.dersommer.todolist.repositories.UserRepository
 import com.dersommer.todolist.types.TaskData
 import org.springframework.stereotype.Service
-import java.util.*
 
 /**
  * Business rules for recovering Tasks

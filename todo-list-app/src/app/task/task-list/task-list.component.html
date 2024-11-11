@@ -7,7 +7,13 @@
         <li class="list-group-item d-flex justify-content-between align-items-center"
             *ngFor="let todo of tasks; let i = index">
           <div [class.text-decoration-line-through]="todo.completed">{{ todo.task }} - {{ todo.dueTo | date }}</div>
-          <input type="checkbox" [(ngModel)]="todo.completed" (change)="toggleCompleted(i)">
+          <div>
+            <input type="checkbox" class="form-check-input" [(ngModel)]="todo.completed" (change)="toggleCompleted(i)">
+            <button type="button" class="btn btn-danger" style="margin-left: 5px;">
+              <i class="fa fa-trash"></i>
+            </button>
+
+          </div>
         </li>
       </ul>
     </div>
