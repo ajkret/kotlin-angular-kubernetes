@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: todo-list
+  namespace: todo
+spec:
+  selector:
+    matchLabels:
+      app: todo-list-web
+  template:
+    metadata:
+      labels:
+        app: todo-list-web
+    spec:
+      containers:
+        - name: todo-list-container
+          image: kretz71/todo-frontend:latest
+          # Image Pull Policy "IfNotPresent" will use the image from local repository
+          # Production should use "Always"
+          imagePullPolicy: IfNotPresent
+          resources:
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: todo-list-web-svc
+  namespace: todo
+spec:
+  selector:
+    app: todo-list-web
+  ports:
+    - port: 80
+      targetPort: 80
