@@ -1,21 +1,70 @@
-<div class="container">
-  <div class="row">
-    <div class="col">
-      <hr>
-      <h3>Tasks</h3>
-      <ul class="list-group">
-        <li class="list-group-item d-flex justify-content-between align-items-center"
-            *ngFor="let todo of tasks; let i = index">
-          <div [class.text-decoration-line-through]="todo.completed">{{ todo.task }} - {{ todo.dueTo | date }}</div>
+<div>
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0">
+      <i class="fa fa-tasks text-secondary me-2"></i>My Tasks
+      <span class="badge bg-secondary ms-2" *ngIf="tasks.length">{{ tasks.length }}</span>
+    </h4>
+    <button class="btn btn-outline-secondary btn-sm" (click)="refreshTasks()" [disabled]="isLoading" title="Refresh task list">
+      <i class="fa fa-sync-alt" [class.fa-spin]="isLoading"></i>
+    </button>
+  </div>
+
+  <div *ngIf="isLoading" class="text-center py-4">
+    <div class="spinner-border text-primary" role="status">
+      <span class="visually-hidden">Loading...</span>
+    </div>
+  </div>
+
+  <div class="alert alert-warning" *ngIf="errorMessage && !isLoading">
+    <i class="fa fa-exclamation-circle me-2"></i>{{ errorMessage }}
+    <button class="btn btn-sm btn-outline-dark ms-3" (click)="loadTasks()">Retry</button>
+  </div>
+
+  <div class="card shadow-sm" *ngIf="!isLoading && !errorMessage">
+    <div class="card-body p-0" *ngIf="tasks.length > 0">
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between align-items-center py-3"
+            *ngFor="let todo of tasks; let i = index"
+            [class.list-group-item-light]="todo.completed">
+          <div class="d-flex align-items-center me-3 flex-grow-1">
+            <input type="checkbox"
+                   class="form-check-input me-3 mt-0"
+                   style="cursor: pointer; transform: scale(1.2);"
+                   [checked]="todo.completed"
+                   (change)="toggleCompleted(i)"
+                   [id]="'task-' + i">
+            <label [for]="'task-' + i" class="mb-0" style="cursor: pointer;">
+              <span [class.text-decoration-line-through]="todo.completed"
+                    [class.text-muted]="todo.completed"
+                    class="fw-medium">
+                {{ todo.task }}
+              </span>
+              <span class="badge ms-2"
+                    [class.bg-danger]="isOverdue(todo.dueTo, todo.completed)"
+                    [class.bg-info]="!isOverdue(todo.dueTo, todo.completed) && !todo.completed"
+                    [class.bg-light]="todo.completed"
+                    [class.text-dark]="todo.completed">
+                <i class="fa fa-calendar-alt me-1"></i>{{ todo.dueTo | date:'mediumDate' }}
+                <span *ngIf="isOverdue(todo.dueTo, todo.completed)">(Overdue)</span>
+              </span>
+            </label>
+          </div>
           <div>
-            <input type="checkbox" class="form-check-input" [(ngModel)]="todo.completed" (change)="toggleCompleted(i)">
-            <button type="button" class="btn btn-danger" style="margin-left: 5px;">
+            <button type="button"
+                    class="btn btn-outline-danger btn-sm"
+                    (click)="deleteTask(i)"
+                    title="Remove task">
               <i class="fa fa-trash"></i>
             </button>
-
           </div>
         </li>
       </ul>
+    </div>
+
+    <div class="card-body text-center py-5" *ngIf="tasks.length === 0">
+      <i class="fa fa-clipboard-check text-muted fa-3x mb-3"></i>
+      <h5 class="text-muted">No pending tasks!</h5>
+      <p class="text-muted small mb-0">You're all caught up. Create a new task above to get started.</p>
     </div>
   </div>
 </div>

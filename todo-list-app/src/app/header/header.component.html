@@ -1,17 +1,24 @@
-<nav class="navbar navbar-expand-lg navbar-light bg-light" *ngIf="showHeader">
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-sm" *ngIf="showHeader">
   <div class="container-fluid">
-    <a class="navbar-brand" href="#">To Do List</a>
+    <a class="navbar-brand fw-bold" routerLink="/todo">
+      <i class="fa fa-check-double me-2"></i>To Do List
+    </a>
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"
             aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
       <span class="navbar-toggler-icon"></span>
     </button>
     <div class="collapse navbar-collapse" id="navbarNav">
-      <ul class="navbar-nav ms-auto">
+      <ul class="navbar-nav ms-auto align-items-center">
         <li class="nav-item" *ngIf="!isAuthenticated()">
           <a class="nav-link" routerLink="/auth">Sign In</a>
         </li>
-        <li class="nav-item" *ngIf="isAuthenticated()">
-          <a class="nav-link" href="#" (click)="logout()">Sign Out</a>
+        <li class="nav-item d-flex align-items-center" *ngIf="isAuthenticated()">
+          <span class="navbar-text me-3 text-light" *ngIf="username">
+            <i class="fa fa-user-circle me-1"></i>{{ username }}
+          </span>
+          <button type="button" class="btn btn-outline-light btn-sm" (click)="logout($event)">
+            <i class="fa fa-sign-out-alt me-1"></i>Sign Out
+          </button>
         </li>
       </ul>
     </div>

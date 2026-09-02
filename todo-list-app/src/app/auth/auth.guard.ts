@@ -5,22 +5,22 @@ import {map, Observable} from 'rxjs'
 import {LoggedUser} from "../models/logger-user.model";
 
 export function CreateAuthGuard(): CanActivateFn {
+  return (_route: ActivatedRouteSnapshot, _state: RouterStateSnapshot): boolean | UrlTree => {
+    const router = inject(Router);
+    const authService = inject(AuthService);
 
-  // Creates the Guard
-  return (route: ActivatedRouteSnapshot, state: RouterStateSnapshot): boolean | UrlTree | Observable<boolean | UrlTree> => {
-    const router = inject(Router)
+    if (authService.isAuthenticated()) {
+      return true;
+    }
 
-    const authData = localStorage.getItem(LOCAL_STORAGE_AUTH_DATA_KEY)
+    const authData = localStorage.getItem(LOCAL_STORAGE_AUTH_DATA_KEY);
     if (authData) {
       const loggedUser = LoggedUser.fromJson(authData);
-
-      const isAuthenticated = loggedUser && loggedUser.token
-      if (isAuthenticated) {
-        console.log('Authenticated')
+      if (loggedUser && loggedUser.token) {
         return true;
       }
     }
-    router.navigate(['/auth'])
-    return false;
-  }
+
+    return router.createUrlTree(['/auth']);
+  };
 }

@@ -1,7 +1,6 @@
 import {Component, OnDestroy, OnInit} from '@angular/core';
 import {AuthService} from "../auth/auth.service";
-import {filter, map, Observable, Subscription} from "rxjs";
-import {log} from "@angular-devkit/build-angular/src/builders/ssr-dev-server";
+import {filter, map, Subscription} from "rxjs";
 import {ActivatedRoute, NavigationEnd, Router} from "@angular/router";
 
 @Component({
@@ -10,17 +9,24 @@ import {ActivatedRoute, NavigationEnd, Router} from "@angular/router";
   styleUrl: './header.component.css'
 })
 export class HeaderComponent implements OnInit, OnDestroy {
-  showHeader = true
-  private navigationSubscription: Subscription;
+  showHeader = true;
+  username: string | null = null;
+  private navigationSubscription?: Subscription;
+  private authSubscription?: Subscription;
 
   constructor(private authService: AuthService, private router: Router, private route: ActivatedRoute) {
   }
 
   ngOnDestroy(): void {
-    this.navigationSubscription.unsubscribe()
+    this.navigationSubscription?.unsubscribe();
+    this.authSubscription?.unsubscribe();
   }
 
   ngOnInit() {
+    // Determine header visibility on initial load
+    this.updateHeaderVisibility();
+
+    // Listen to route changes
     this.navigationSubscription = this.router.events.pipe(
       filter(event => event instanceof NavigationEnd),
       map(() => this.route),
@@ -30,18 +36,32 @@ export class HeaderComponent implements OnInit, OnDestroy {
       }),
       filter(route => route.outlet === 'primary')
     ).subscribe(route => {
-      // Here you can check the current route and decide whether to show the header
-      // For example, hide the header on the '/login' route
       this.showHeader = route.snapshot.url.toString() !== 'auth';
+    });
+
+    // Track authenticated user for navbar display
+    this.authSubscription = this.authService.authenticatedUser.subscribe(user => {
+      if (user) {
+        const decoded = user.decodedToken as Record<string, any> | undefined;
+        this.username = decoded?.['name'] || user.id;
+      } else {
+        this.username = null;
+      }
     });
   }
 
-  logout() {
-    this.authService.signout()
-    this.router.navigate(['/auth'])
+  private updateHeaderVisibility() {
+    this.showHeader = !this.router.url.includes('auth');
   }
 
-  isAuthenticated() {
+  logout(event?: Event) {
+    if (event) {
+      event.preventDefault();
+    }
+    this.authService.signout();
+  }
+
+  isAuthenticated(): boolean {
     return this.authService.isAuthenticated();
   }
 }

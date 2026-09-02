@@ -4,20 +4,22 @@
   </div>
   <div class="w-100 form-signin align-content-center" style="max-width: 400px; " *ngIf="!isLoading">
     <div class="alert alert-danger" *ngIf="error">{{error}}</div>
-    <div class="card">
-      <div class="card-body">
-        <h3>Please, sign in</h3>
+    <div class="card shadow-sm">
+      <div class="card-body p-4">
+        <h3 class="card-title text-center mb-4">Please, sign in</h3>
         <form #authForm="ngForm" (ngSubmit)="onSubmit(authForm)">
-          <div class="form-floating">
-            <input name="user" id="user" class="form-control col-xs-4" ngModel required>
-            <label for="user">User</label>
+          <div class="form-floating mb-3">
+            <input name="user" id="user" class="form-control" placeholder="Username" ngModel required autocomplete="username">
+            <label for="user">Username</label>
           </div>
-          <div class="form-floating">
-            <input name="password" type="password" id="password" class="form-control col-xs-4" ngModel required
-              minlength="6">
+          <div class="form-floating mb-3">
+            <input name="password" type="password" id="password" class="form-control" placeholder="Password" ngModel required minlength="6" autocomplete="current-password">
             <label for="password">Password</label>
           </div>
-          <button class="btn btn-primary" [disabled]="!authForm.valid">Sign Up</button>
+          <button class="btn btn-primary w-100 py-2" type="submit" [disabled]="!authForm.valid || isLoading">
+            <span *ngIf="isLoading" class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+            Sign In
+          </button>
         </form>
       </div>
     </div>

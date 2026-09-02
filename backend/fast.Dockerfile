@@ -1,5 +1,4 @@
-# Stage 1: Build the library using Maven
-FROM openjdk:21-jdk-slim
+FROM eclipse-temurin:21-jre
 
 EXPOSE 8080
 

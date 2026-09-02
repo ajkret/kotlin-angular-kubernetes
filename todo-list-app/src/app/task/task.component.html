@@ -1,18 +1,35 @@
-<div class="container">
-  <div *ngIf="isUpdating">
+<div class="container my-4">
+  <div *ngIf="isUpdating" class="text-center my-4">
     <app-loading-spinner></app-loading-spinner>
   </div>
   <div class="row" *ngIf="!isUpdating">
-    <div class="col">
-      <h3>Add a new task</h3>
-      <form class="mb-3" (ngSubmit)="addTodo()">
-        <div class="input-group mb-3">
-          <input type="text" class="form-control" placeholder="New task" [(ngModel)]="newTask" name="task" id="name">
-          <input type="date" class="form-control" placeholder="Due To" [(ngModel)]="newDueTo" name="dueTo" id="dueTo">
-          <button class="btn btn-primary" type="submit">Add</button>
+    <div class="col-lg-8 mx-auto">
+      <div class="card shadow-sm mb-4">
+        <div class="card-body">
+          <h4 class="card-title mb-3">
+            <i class="fa fa-plus-circle text-primary me-2"></i>Add a New Task
+          </h4>
+          <form (ngSubmit)="addTodo()">
+            <div class="row g-2">
+              <div class="col-md-7">
+                <input type="text" class="form-control" placeholder="What needs to be done?" [(ngModel)]="newTask" name="task" id="name" required>
+              </div>
+              <div class="col-md-3">
+                <input type="date" class="form-control" [(ngModel)]="newDueTo" name="dueTo" id="dueTo" required>
+              </div>
+              <div class="col-md-2 d-grid">
+                <button class="btn btn-primary" type="submit" [disabled]="!newTask?.trim() || !newDueTo">
+                  <i class="fa fa-plus me-1"></i>Add
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
-      </form>
-      <div class="alert-danger" *ngIf="errorMessage">{{ errorMessage }}</div>
+      </div>
+      <div class="alert alert-danger alert-dismissible fade show" role="alert" *ngIf="errorMessage">
+        <i class="fa fa-exclamation-triangle me-2"></i>{{ errorMessage }}
+        <button type="button" class="btn-close" (click)="errorMessage = null" aria-label="Close"></button>
+      </div>
       <app-task-list #taskListComponent></app-task-list>
     </div>
   </div>

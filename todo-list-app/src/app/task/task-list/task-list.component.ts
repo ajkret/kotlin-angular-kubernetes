@@ -10,29 +10,54 @@ import {AuthService} from "../../auth/auth.service";
 })
 export class TaskListComponent implements OnInit {
   tasks: Task[] = [];
+  isLoading = false;
+  errorMessage: string | null = null;
 
   constructor(private authService: AuthService, private taskService: TaskService) {
   }
 
   ngOnInit() {
-    this.loadTasks()
+    this.loadTasks();
   }
 
   loadTasks() {
+    this.isLoading = true;
+    this.errorMessage = null;
+
     this.taskService.refreshTaskListForUser().subscribe({
       next: (tasks) => {
         this.tasks = tasks;
+        this.isLoading = false;
       },
-      error: (err) => console.error('Failed to get tasks', err)
+      error: (err) => {
+        this.isLoading = false;
+        this.errorMessage = err?.message || 'Failed to load tasks. Please try again.';
+      }
     });
   }
 
   refreshTasks() {
-    this.loadTasks();  // Reuse the loadTasks method to refresh the task list
+    this.loadTasks();
   }
 
-  toggleCompleted(i: number) {
+  toggleCompleted(index: number) {
+    if (this.tasks[index]) {
+      // Toggle local state
+      this.tasks[index].completed = !this.tasks[index].completed;
+    }
+  }
 
+  deleteTask(index: number) {
+    if (index >= 0 && index < this.tasks.length) {
+      this.tasks.splice(index, 1);
+    }
+  }
 
+  isOverdue(dueTo: Date | string, completed: boolean): boolean {
+    if (completed || !dueTo) return false;
+    const dueDate = new Date(dueTo);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return dueDate < today;
   }
 }

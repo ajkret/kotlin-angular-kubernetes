@@ -9,7 +9,7 @@ import { AuthService } from './auth.service';
 })
 export class AuthComponent {
   isLoading = false;
-  error:string = null;
+  error: string | null = null;
 
   constructor(private authService: AuthService) { }
 
@@ -20,23 +20,19 @@ export class AuthComponent {
     const user = authForm.value.user;
     const password = authForm.value.password;
 
-    this.isLoading = true
+    this.isLoading = true;
+    this.error = null;
 
-    // Call external sign up
     this.authService.signIn(user, password).subscribe({
-      next: data => {
-        console.log(data)
-        this.isLoading = false
-        this.error=undefined
+      next: _data => {
+        this.isLoading = false;
+        this.error = null;
+        authForm.reset();
       },
       error: error => {
-        console.log(error)
-        this.error = error.message
-        this.isLoading = false
+        this.isLoading = false;
+        this.error = error?.message || 'Authentication failed. Please check your username and password.';
       }
     });
-
-    console.log(authForm.value)
-    authForm.reset()
   }
 }

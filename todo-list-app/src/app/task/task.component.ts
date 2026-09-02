@@ -9,19 +9,39 @@ import {TaskListComponent} from "./task-list/task-list.component";
   styleUrl: './task.component.css'
 })
 export class TaskComponent {
-  newTask: string
-  newDueTo: string
-  isUpdating: boolean = false
-  errorMessage: string;
-  @ViewChild('taskListComponent') taskListComponent: TaskListComponent;
+  newTask = '';
+  newDueTo = '';
+  isUpdating = false;
+  errorMessage: string | null = null;
+  @ViewChild('taskListComponent') taskListComponent?: TaskListComponent;
 
   constructor(private taskService: TaskService, private router: Router) {}
 
   addTodo() {
-    this.errorMessage = undefined as string
+    if (!this.newTask || !this.newTask.trim()) {
+      this.errorMessage = 'Please enter a task description.';
+      return;
+    }
+
+    if (!this.newDueTo) {
+      this.errorMessage = 'Please select a due date.';
+      return;
+    }
+
+    this.errorMessage = null;
+    this.isUpdating = true;
+
     this.taskService.addNewTask(this.newTask, this.newDueTo).subscribe({
-      next: result => this.taskListComponent.refreshTasks(),
-      error: error => this.errorMessage = error
-    })
+      next: () => {
+        this.newTask = '';
+        this.newDueTo = '';
+        this.isUpdating = false;
+        this.taskListComponent?.refreshTasks();
+      },
+      error: error => {
+        this.isUpdating = false;
+        this.errorMessage = error?.error?.message || error?.message || 'Failed to add task. Please try again.';
+      }
+    });
   }
 }

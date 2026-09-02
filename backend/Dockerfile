@@ -7,7 +7,7 @@ RUN gradle clean build --console=plain
 RUN ls -l /app/application/*
 
 
-FROM openjdk:21-jdk-slim AS application
+FROM eclipse-temurin:21-jre AS application
 
 EXPOSE 8080
 
