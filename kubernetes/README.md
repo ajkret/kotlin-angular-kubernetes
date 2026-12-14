@@ -54,6 +54,26 @@ kubectl apply -f frontend.yaml
 kubectl apply -f traefik-ingress.yaml
 ```
 
+## Undeploying the Application
+
+The application resources are all in the `todo` namespace. Confirm that `kubectl` is pointed at the intended cluster, then delete the namespace:
+
+```bash
+kubectl config current-context
+kubectl delete namespace todo
+```
+
+Deleting the namespace removes the application's deployments, services, secrets, and ingress resources. It does not remove cluster-wide resources such as Traefik.
+
+The MySQL PersistentVolume (`todo-mysql-local-volume`) is cluster-scoped and has a `Retain` reclaim policy. It remains after the namespace is deleted, and the database files are preserved. The PV will typically show as `Released` because its claim was deleted; deleting the PV object alone does not erase the local database files.
+
+Check the namespace and retained volume after deletion:
+
+```bash
+kubectl get namespace todo
+kubectl get pv todo-mysql-local-volume
+```
+
 ---
 
 ## 🌐 Network Routing & Middlewares
