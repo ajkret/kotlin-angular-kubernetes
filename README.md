@@ -1,6 +1,6 @@
-# Kubernetes Full-Stack Architecture: Angular, Kotlin, and Traefik OAuth Validation
+# Kubernetes Full-Stack Architecture: Angular, Kotlin, Gateway API, Envoy Gateway & RBAC
 
-This repository is a complete reference architecture showcasing a modern full-stack application running on Kubernetes (optimized for **Rancher Desktop**). It demonstrates how to leverage **Kubernetes Ingress as an API Gateway** using **Traefik**, with authentication enforced at the cluster edge through a dedicated **ForwardAuth JWT validation service** and **Keycloak** identity provider.
+This repository is a modern full-stack Kubernetes reference architecture (optimized for **Rancher Desktop / k3s**). It showcases migrating from legacy Kubernetes `Ingress` + Traefik `IngressRoute` + custom ForwardAuth middleware to the **Kubernetes Gateway API (`v1`)**, **Envoy Gateway** native JWKS JWT authentication (`SecurityPolicy`), and least-privilege **Kubernetes RBAC** (`todo-developer` vs. `todo-admin` profiles plus hardened workload `ServiceAccount`s).
 
 ---
 
@@ -13,25 +13,24 @@ flowchart TD
     end
 
     subgraph Kubernetes["Kubernetes Cluster (Rancher Desktop / k3s)"]
-        subgraph Traefik["Traefik Ingress Controller"]
-            IngressRoute["IngressRoute (*.localdev.me)"]
-            Middlewares["Middlewares:
-            - strip-api-prefix (/api)
-            - cors-policy
-            - jwt-validator (ForwardAuth)"]
-        end
-
-        subgraph EdgeAuth["Edge Authentication Layer"]
-            JWTService["jwt-validator-service
-            (Python/Flask + Waitress)"]
+        subgraph GatewayLayer["Kubernetes Gateway API (Envoy Gateway v1.10+)"]
+            GW["Gateway: todo-gateway (ns: todo)
+            HTTP :8080 | HTTPS :8443 (TLS Terminate)"]
+            Routes["HTTPRoutes:
+            - todo-api-route (/api -> URLRewrite + CORS)
+            - todo-frontend-route (/)
+            - keycloak-route (auth.localtest.me)"]
+            SecPol["SecurityPolicy: todo-api-jwt-policy
+            Native RS256 JWKS Validation
+            Claims -> X-User, X-User-Email"]
         end
 
         subgraph IAM["Identity & Access Management"]
-            Keycloak["Keycloak (v24+)
+            Keycloak["Keycloak
             Realm: myrealm | Client: todo"]
         end
 
-        subgraph AppServices["Application Workloads"]
+        subgraph AppServices["Application Workloads (Dedicated ServiceAccounts, automount: false)"]
             Backend["Backend API
             (Kotlin / Spring Boot 3)"]
             Frontend["Frontend Web Server
@@ -40,44 +39,50 @@ flowchart TD
 
         subgraph Database["Persistence"]
             MySQL["MySQL 8.0
-            (Stateful Data Volume)"]
+            (Retained Local Volume)"]
         end
     end
 
-    Browser -->|"1. User Authentication (Resource Owner Password)"| IngressRoute
-    IngressRoute -->|"Route /realms/*"| Keycloak
+    Browser -->|"1. User Authentication (Resource Owner Password)"| GW
+    GW -->|"keycloak-route (auth.localtest.me)"| Keycloak
     Keycloak -->|"JWT Access Token (RS256)"| Browser
 
-    Browser -->|"2. API Requests (/api/todo with Bearer Token)"| IngressRoute
-    IngressRoute -->|"ForwardAuth Check"| Middlewares
-    Middlewares -->|"Inspect Authorization Header"| JWTService
-    JWTService -->|"Fetch JWKS Public Keys (/certs)"| Keycloak
-    JWTService -->|"200 OK + X-User header (or 401 Unauthorized)"| Middlewares
+    Browser -->|"2. API Requests (/api/todo with Bearer Token)"| GW
+    GW -->|"Matches /api"| Routes
+    Routes -.->|"Policy Attachment"| SecPol
+    SecPol -->|"Fetch & Cache JWKS (/certs)"| Keycloak
+    SecPol -->|"401/403 on invalid JWT, or inject X-User"| Backend
 
-    Middlewares -->|"3. Authorized Request (Stripped /api)"| Backend
     Backend -->|"JPA / Hibernate Queries"| MySQL
-    Browser -->|"4. Static Assets"| Frontend
+    Browser -->|"3. Static Assets (todo.localtest.me)"| Routes
+    Routes -->|"/"| Frontend
 ```
 
 ---
 
 ## Key Highlights & Design Patterns
 
-### 1. Ingress-Level Token Validation (Traefik ForwardAuth)
-Rather than delegating JWT validation and cryptographic signature verification to individual microservice backends, token validation is centralized at the **Traefik Ingress Layer**:
-- **Traefik ForwardAuth Middleware** intercepts all incoming requests destined for `/api/*`.
-- The request headers (including `Authorization: Bearer <token>`) are forwarded to the lightweight `jwt-validator-service`.
-- The validator validates the token's RS256 signature against Keycloak's public JWKS endpoint, validates token claims (expiry, audience), and responds with `HTTP 200 OK`.
-- Upon successful validation, the validator injects an `X-User` header containing the validated username into the request stream.
-- Unauthorized or expired tokens are rejected immediately with `HTTP 401 Unauthorized` at the gateway, shielding backend services from unauthorized traffic.
+### 1. Kubernetes Gateway API + Envoy Gateway (Replacing Legacy `Ingress`)
+Instead of vendor-specific `Ingress` annotations, Traefik `IngressRoute`, and a separate Python `jwt-validator-service` pod:
+- **`GatewayClass` (`eg`) & `Gateway` (`todo-gateway`)**: Define the infrastructure entry points (`HTTP :8080`, `HTTPS :8443` with TLS termination via `todo-tls-secret`), running cleanly alongside Rancher Desktop's built-in Traefik (`:80` / `:443`).
+- **`HTTPRoute`s**: Portable, per-service routing with built-in path precedence (`/api` over `/`) and standard Gateway API Extended filters:
+  - **`URLRewrite`** (`ReplacePrefixMatch: /`) replaces the old Traefik `strip-api-prefix` middleware.
+  - **`CORS`** natively handles browser preflight `OPTIONS` requests before authentication runs.
+- **Native JWT Validation via `SecurityPolicy`**: Envoy Proxy fetches Keycloak's JWKS keys directly (`http://keycloak-svc.todo.svc.cluster.local/realms/myrealm/protocol/openid-connect/certs`), verifies the RS256 signature, expiry, and audience (`account`), rejects invalid/missing tokens at the edge (`401`/`403`), and injects `X-User` (`preferred_username`) and `X-User-Email` (`email`) upstream. The custom Python `jwt-validator-service` pod is no longer needed in Kubernetes!
 
-### 2. Zero-Config Local DNS with `*.localdev.me`
-The project uses the `localdev.me` wildcard domain. Any subdomain (e.g., `traefik.todo.localdev.me`, `traefik.auth.localdev.me`) automatically resolves to `127.0.0.1` via public DNS. **No manual modification of `/etc/hosts` or `C:\Windows\System32\drivers\etc\hosts` is needed!**
+### 2. Kubernetes RBAC: Developer vs. Admin Profiles + Pod Least Privilege
+Gateway API's role-oriented resource split pairs naturally with RBAC in [`kubernetes/rbac.yaml`](./kubernetes/rbac.yaml):
+- **`todo-developer`**: Can deploy/restart app workloads, view logs, port-forward, and manage `HTTPRoute`s in `todo`. Has **read-only** access to `Gateway`, `GatewayClass`, `SecurityPolicy`, and `PVC`. **Denied** access to `Secret`s (`db-secret`, `todo-tls-secret`), write access to `Gateway`/`SecurityPolicy`, RBAC resources (`Role`/`RoleBinding`), and all other namespaces.
+- **`todo-admin`**: Full control over `todo` (including `Secret`s, `Gateway`, `SecurityPolicy`, RBAC, and storage) plus cluster-level `GatewayClass` and `PersistentVolume` management—while still scoped out of unrelated namespaces like `kube-system` and `envoy-gateway-system`.
+- **Workload Identity**: Every Deployment uses a dedicated `ServiceAccount` (`todo-backend-sa`, `todo-frontend-sa`, `keycloak-sa`, `mysql-sa`) with `automountServiceAccountToken: false`.
 
-### 3. Rancher Desktop Integration
-- Uses **Rancher Desktop** with the **Moby (Docker)** runtime.
-- Leverages Rancher Desktop's built-in **Traefik Ingress Controller** (no need to manually install an ingress controller).
-- Free and open-source, ideal for enterprise and local development.
+### 3. Local DNS with `*.localtest.me`
+Any subdomain of `localtest.me` (`todo.localtest.me`, `auth.localtest.me`) resolves to `127.0.0.1` via public DNS. If your router or ISP enforces **DNS rebinding protection** (blocking public DNS records that point to `127.0.0.1`), add these two lines to your `hosts` file (`C:\Windows\System32\drivers\etc\hosts` on Windows or `/etc/hosts` on Linux/macOS):
+
+```
+127.0.0.1 todo.localtest.me
+127.0.0.1 auth.localtest.me
+```
 
 ---
 
@@ -95,228 +100,84 @@ kotlin-angular-kubernetes/
 │   ├── Dockerfile            # Multi-stage Docker build (Node.js -> Nginx)
 │   └── nginx.conf            # Nginx SPA fallback configuration
 │
-├── jwt-validator-service/    # Traefik ForwardAuth validation middleware
-│   ├── app.py                # Python Flask + Waitress JWT JWKS validator
-│   ├── requirements.txt      # Python dependencies (PyJWT, cryptography, etc.)
-│   └── Dockerfile            # Lightweight Python 3.12 container
+├── jwt-validator-service/    # [Legacy] Former Python ForwardAuth service (replaced by Envoy SecurityPolicy)
 │
-└── kubernetes/               # Kubernetes resource manifests
-    ├── traefik-ingress.yaml  # IngressRoute, Middlewares (ForwardAuth, CORS, StripPrefix)
-    ├── jwt-validate.yaml     # Validator Deployment & Service
-    ├── keycloak.yaml         # Keycloak Deployment & Service
-    ├── backend.yaml          # Kotlin Spring Boot Deployment & Service
-    ├── frontend.yaml         # Angular Nginx Deployment & Service
-    ├── mysql.yaml            # MySQL Deployment & Service
-    ├── mysql-local-volume.yaml # PV & PVC definitions
+└── kubernetes/               # Modern Kubernetes Gateway API & RBAC manifests
+    ├── namespace.yaml        # `todo` namespace
+    ├── rbac.yaml             # Workload ServiceAccounts + todo-developer & todo-admin RBAC
+    ├── gateway.yaml          # GatewayClass (`eg`) & Gateway (`todo-gateway` on :8080 / :8443)
+    ├── httproutes.yaml       # HTTPRoutes (URLRewrite, CORS, frontend, Keycloak)
+    ├── security-policy.yaml  # Envoy Gateway native JWKS JWT SecurityPolicy
     ├── db-secret.yaml        # Database credentials
-    └── tls-secret.yaml       # Ingress TLS certificates
+    ├── tls-secret.yaml       # Self-signed SAN TLS certificate for *.localtest.me
+    ├── mysql-local-volume.yaml # PV & PVC definitions
+    ├── mysql.yaml            # MySQL Deployment & Service
+    ├── keycloak.yaml         # Keycloak Deployment & Service
+    ├── backend.yaml          # Kotlin Spring Boot Deployment (RollingUpdate + Actuator probes) & Service
+    ├── frontend.yaml         # Angular Nginx Deployment (RollingUpdate + probes) & Service
+    ├── hpa.yaml              # HorizontalPodAutoscalers (2-4 replicas for backend & frontend)
+    ├── pdb.yaml              # PodDisruptionBudgets (minAvailable: 1)
+    └── scripts/
+        └── setup-rbac-contexts.ps1 # Helper to create demo kubeconfig contexts
 ```
 
 ---
 
 ## Prerequisites
 
-Before getting started, make sure you have installed:
-- [Rancher Desktop](https://rancherdesktop.io/) (Recommended settings: Kubernetes enabled, Container Engine: `dockerd (moby)`, Traefik enabled).
-- [kubectl](https://kubernetes.io/docs/tasks/tools/) configured to target your local cluster (`kubectl config current-context`).
-- [Node.js](https://nodejs.org/) (v18+ or v20+) and `npm` for the frontend.
-- [Java JDK 17+](https://adoptium.net/) for the backend.
-- [Docker CLI](https://docs.docker.com/) (configured by Rancher Desktop).
+- [Rancher Desktop](https://rancherdesktop.io/) (Kubernetes enabled, Container Engine: `dockerd (moby)`).
+- [kubectl](https://kubernetes.io/docs/tasks/tools/) and [Helm](https://helm.sh/) v3/v4.
+- [Node.js](https://nodejs.org/) (v18+/v20+), [Java JDK 21](https://adoptium.net/), and Docker CLI (configured by Rancher Desktop).
 
 ---
 
 ## Step-by-Step Deployment Guide
 
-### Step 1: Create Namespace and Secrets
+See [`kubernetes/README.md`](./kubernetes/README.md) for the complete deployment walkthrough, including:
+1. Installing **Envoy Gateway** alongside Rancher Desktop's built-in Traefik (without Gateway API CRD conflicts).
+2. Applying Namespace, RBAC, Secrets, MySQL (or reclaiming a retained PV), Keycloak, Backend, and Frontend.
+3. Applying `gateway.yaml`, `httproutes.yaml`, and `security-policy.yaml`.
+4. Testing HTTP/HTTPS routing, CORS preflight, native JWT validation, and live `todo-developer` vs. `todo-admin` RBAC contexts.
 
-Create the `todo` namespace and configure required secrets:
+### Quick Access URLs (Once Deployed)
 
-```bash
-# Create namespace
-kubectl create namespace todo
+| Service | HTTP URL | HTTPS URL |
+|---|---|---|
+| **Todo Web App** | `http://todo.localtest.me:8080` | `https://todo.localtest.me:8443` |
+| **Protected API** | `http://todo.localtest.me:8080/api/todo` | `https://todo.localtest.me:8443/api/todo` |
+| **Keycloak Console** | `http://auth.localtest.me:8080` | `https://auth.localtest.me:8443` |
 
-# Apply database credentials secret
-kubectl apply -f kubernetes/db-secret.yaml
+### Quick Verification (CLI)
 
-# Apply TLS certificate secret for HTTPS
-kubectl apply -f kubernetes/tls-secret.yaml
-```
+```powershell
+# 1. Protected API without token -> 401 Unauthorized (enforced natively by Envoy)
+curl.exe -i "http://todo.localtest.me:8080/api/todo?username=ajkret"
 
-### Step 2: Deploy Persistence and Keycloak
+# 2. Obtain JWT from Keycloak
+$token = (curl.exe -s -X POST "http://auth.localtest.me:8080/realms/myrealm/protocol/openid-connect/token" `
+  -H "Content-Type: application/x-www-form-urlencoded" `
+  -d "grant_type=password" -d "client_id=todo" -d "username=ajkret" -d "password=password123" | ConvertFrom-Json).access_token
 
-```bash
-# Deploy MySQL storage and database
-kubectl apply -f kubernetes/mysql-local-volume.yaml
-kubectl apply -f kubernetes/mysql.yaml
+# 3. Call API with valid JWT -> 200 OK
+curl.exe -i "http://todo.localtest.me:8080/api/todo?username=ajkret" -H "Authorization: Bearer $token"
 
-# Wait for MySQL to become ready
-kubectl wait --namespace todo --for=condition=ready pod -l app=mysql-server --timeout=120s
-
-# Deploy Keycloak Identity Provider
-kubectl apply -f kubernetes/keycloak.yaml
-
-# Wait for Keycloak to initialize
-kubectl wait --namespace todo --for=condition=ready pod -l app=keycloak-app --timeout=180s
-```
-
-### Step 3: Configure Keycloak Realm and Client
-
-1. Open your browser and navigate to the Keycloak admin console:
-   **http://traefik.auth.localdev.me** (or via port-forward: `kubectl port-forward -n todo svc/keycloak-svc 8080:80`).
-2. Log in with admin credentials (from `kubernetes/keycloak.yaml`):
-   - **Username**: `root`
-   - **Password**: `PASSWORD`
-3. Create a Realm named **`myrealm`**.
-4. In `myrealm`, create an OpenID Connect Client:
-   - **Client ID**: `todo`
-   - **Client Authentication**: `Off` (Public Client)
-   - **Standard Flow**: `Enabled`
-   - **Direct Access Grants (Password)**: `Enabled`
-   - **Valid Redirect URIs**: `*` or `http://traefik.todo.localdev.me/*`
-   - **Web Origins**: `*`
-5. Create a user for testing:
-   - **Username**: `ajkret` (or your preferred username)
-   - Set password under **Credentials** (e.g. `password123`, uncheck *Temporary*).
-   - Set user email and name (e.g., `Adriano Kretschmer`, `ajkret@gmail.com`).
-
-### Step 4: Build and Deploy Application Components
-
-Build the Docker images locally using Rancher Desktop's Docker daemon:
-
-```bash
-# 1. Build Token Validator Service
-cd jwt-validator-service
-docker build -t kretz71/jwt-validator-service:latest .
-cd ..
-
-# 2. Build Kotlin Backend
-cd backend
-./gradlew bootJar
-docker build -t kretz71/todo-backend:latest .
-cd ..
-
-# 3. Build Angular Frontend
-cd todo-list-app
-docker build -t kretz71/todo-frontend:latest .
-cd ..
-```
-
-Apply the application manifests:
-
-```bash
-# Deploy Token Validator Service
-kubectl apply -f kubernetes/jwt-validate.yaml
-
-# Deploy Backend API
-kubectl apply -f kubernetes/backend.yaml
-
-# Deploy Frontend Web App
-kubectl apply -f kubernetes/frontend.yaml
-```
-
-### Step 5: Configure Traefik Ingress and ForwardAuth Middlewares
-
-Apply the Traefik IngressRoute and custom middlewares:
-
-```bash
-kubectl apply -f kubernetes/traefik-ingress.yaml
-```
-
-Verify all pods are running in the `todo` namespace:
-
-```bash
-kubectl get pods -n todo
-```
-
-You should see pods for:
-- `mysql-server-...`
-- `keycloak-...`
-- `jwt-validate-...`
-- `todo-list-...` (Backend)
-- `todo-list-web-...` (Frontend)
-
----
-
-## Testing and Verification
-
-### 1. Web Application Flow
-1. Open your browser and navigate to:
-   **http://traefik.todo.localdev.me**
-2. You will be redirected to `/auth`. Sign in using your Keycloak credentials (`ajkret` / `password123`).
-3. Upon successful authentication, your token is parsed, your user profile is registered with the backend, and you are redirected to the `/todo` dashboard.
-4. Add new tasks with due dates, view tasks, and mark them completed.
-
-### 2. Validating Traefik ForwardAuth at the CLI
-
-Test accessing the protected backend endpoint without a token (should return `401 Unauthorized` directly from Traefik):
-
-```bash
-curl -i http://traefik.todo.localdev.me/api/todo?username=ajkret
-# HTTP/1.1 401 Unauthorized
-```
-
-Obtain a token from Keycloak:
-
-```bash
-TOKEN=$(curl -s -X POST "http://traefik.auth.localdev.me/realms/myrealm/protocol/openid-connect/token" \
-  -H "Content-Type: application/x-www-form-urlencoded" \
-  -d "grant_type=password" \
-  -d "client_id=todo" \
-  -d "username=ajkret" \
-  -d "password=password123" | jq -r .access_token)
-```
-
-Access the protected endpoint with the token:
-
-```bash
-curl -i http://traefik.todo.localdev.me/api/todo?username=ajkret \
-  -H "Authorization: Bearer $TOKEN"
-# HTTP/1.1 200 OK
+# 4. Create demo RBAC kubeconfig contexts and test Developer vs Admin permissions
+.\kubernetes\scripts\setup-rbac-contexts.ps1
+kubectl --context=todo-developer get pods,httproutes,gateway,securitypolicy   # Allowed
+kubectl --context=todo-developer get secrets                                 # Forbidden!
+kubectl --context=todo-admin get secrets,gateway,securitypolicy              # Allowed
 ```
 
 ---
 
 ## Local Development Mode
 
-You can run individual services outside Kubernetes for local development:
+You can still run individual services outside Kubernetes for local development:
 
-### Running Frontend Locally
 ```bash
-cd todo-list-app
-npm install
-npm start
-# Available at http://localhost:4200/
+# Frontend (http://localhost:4200/)
+cd todo-list-app && npm install && npm start
+
+# Backend (http://localhost:8080/)
+cd backend && ./gradlew bootRun
 ```
-
-### Running Backend Locally
-```bash
-cd backend
-./gradlew bootRun
-# REST API available at http://localhost:8080/
-```
-
-### Running Token Validator Locally
-```bash
-cd jwt-validator-service
-python -m venv venv
-# Windows:
-.\venv\Scripts\activate
-# Linux/macOS:
-source venv/bin/activate
-pip install -r requirements.txt
-python app.py
-# Server listening on http://localhost:5000/
-```
-
----
-
-## Security Architecture Details
-
-1. **Defense in Depth at Ingress**:
-   - Ingress acts as the single entry point and policy enforcement point.
-   - Traffic never reaches backend business logic unless the JWT signature matches Keycloak's cryptographic public key.
-2. **Stateless Scalability**:
-   - The validation service caches public keys using Keycloak's JWKS endpoint (`/certs`), minimizing roundtrips to Keycloak to only when key rotation occurs (`kid` mismatch).
-3. **CORS and Path Stripping**:
-   - CORS middleware handles preflight `OPTIONS` requests uniformly.
-   - `strip-api-prefix` ensures clean separation between the external routing convention (`/api/*`) and internal service path mappings.

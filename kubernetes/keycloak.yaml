@@ -16,24 +16,26 @@ spec:
       labels:
         app: keycloak-app
     spec:
+      serviceAccountName: keycloak-sa
+      automountServiceAccountToken: false
       # https://www.keycloak.org/server/containers
       containers:
         - name: keycloak
           image: quay.io/keycloak/keycloak:latest
           args: ["start-dev", "--hostname-strict=false"]
           env:
-            - name: KEYCLOAK_USER
-              value: "admin"
-            - name: KEYCLOAK_PASSWORD
-              value: "admin"
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: "root"
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              value: "PASSWORD"
             - name: KEYCLOAK_ADMIN
               value: "root"
             - name: KEYCLOAK_ADMIN_PASSWORD
               value: "PASSWORD"
-            - name: PROXY_ADDRESS_FORWARDING
+            - name: KC_PROXY_HEADERS
+              value: "xforwarded"
+            - name: KC_HTTP_ENABLED
               value: "true"
-            - name: KC_HOSTNAME
-              value: traefik.auth.localdev.me
             - name: KC_DB
               value: mysql
             - name: KC_DB_URL

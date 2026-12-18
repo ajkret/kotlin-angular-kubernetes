@@ -1,0 +1,38 @@
+# GatewayClass tells Kubernetes that Envoy Gateway manages Gateways referencing "eg".
+# Cluster-scoped resource managed by Platform / Todo Admins.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: eg
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+---
+# Gateway defines the entry points (listeners, ports, TLS certificates) for the application.
+# Uses ports 8080 (HTTP) and 8443 (HTTPS) so it runs cleanly alongside Rancher Desktop's
+# built-in Traefik LoadBalancer on ports 80 and 443.
+# Managed by todo-admin; developers only have read-only access to Gateway objects.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: todo-gateway
+  namespace: todo
+spec:
+  gatewayClassName: eg
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 8080
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      protocol: HTTPS
+      port: 8443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: todo-tls-secret
+      allowedRoutes:
+        namespaces:
+          from: Same

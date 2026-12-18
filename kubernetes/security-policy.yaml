@@ -1,0 +1,33 @@
+# Envoy Gateway SecurityPolicy (Policy Attachment pattern)
+# Replaces the custom Python jwt-validator-service + Traefik ForwardAuth Middleware.
+# Envoy Proxy fetches Keycloak's JWKS public keys directly, validates RS256 signatures,
+# checks expiry and audience, and injects validated claims as upstream HTTP headers.
+#
+# RBAC: Managed exclusively by todo-admin; todo-developer has read-only access
+# so developers cannot bypass or weaken JWT authentication.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: todo-api-jwt-policy
+  namespace: todo
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: todo-api-route
+  jwt:
+    providers:
+      - name: keycloak
+        audiences:
+          - account
+        remoteJWKS:
+          uri: "http://keycloak-svc.todo.svc.cluster.local/realms/myrealm/protocol/openid-connect/certs"
+          cacheDuration: 5m
+          backendRefs:
+            - name: keycloak-svc
+              port: 80
+        claimToHeaders:
+          - header: X-User
+            claim: preferred_username
+          - header: X-User-Email
+            claim: email

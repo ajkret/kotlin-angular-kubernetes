@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.mockito.ArgumentMatchers.*
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.time.LocalDate
 import java.util.*
@@ -92,5 +93,72 @@ class TodoServiceTest {
         }
 
         assertEquals("Invalid data", exception.message)
+    }
+
+    @Test
+    fun `Should delete an existing Task for its owner`() {
+        val task = completedTasks[0]
+        whenever(repo.findById(1)).thenReturn(Optional.of(task))
+
+        service.deleteTask(1, user.username)
+
+        verify(repo).delete(task)
+    }
+
+    @Test
+    fun `Should fail to delete Task when not found`() {
+        whenever(repo.findById(99)).thenReturn(Optional.empty())
+
+        val exception = assertThrows<ApplicationException> {
+            service.deleteTask(99, user.username)
+        }
+
+        assertEquals("Task not found", exception.message)
+    }
+
+    @Test
+    fun `Should fail to delete Task owned by another user`() {
+        val task = completedTasks[0]
+        whenever(repo.findById(1)).thenReturn(Optional.of(task))
+
+        val exception = assertThrows<ApplicationException> {
+            service.deleteTask(1, "other-user")
+        }
+
+        assertEquals("Not authorized to delete this task", exception.message)
+    }
+
+    @Test
+    fun `Should update Task completion status for its owner`() {
+        val task = Task(1, "Test", LocalDate.now().plusDays(2), false, user)
+        whenever(repo.findById(1)).thenReturn(Optional.of(task))
+
+        val updated = service.updateTaskCompletion(1, true, user.username)
+
+        assertTrue(updated.completed)
+        verify(repo).save(task)
+    }
+
+    @Test
+    fun `Should fail to update Task completion when not found`() {
+        whenever(repo.findById(99)).thenReturn(Optional.empty())
+
+        val exception = assertThrows<ApplicationException> {
+            service.updateTaskCompletion(99, true, user.username)
+        }
+
+        assertEquals("Task not found", exception.message)
+    }
+
+    @Test
+    fun `Should fail to update Task completion owned by another user`() {
+        val task = Task(1, "Test", LocalDate.now().plusDays(2), false, user)
+        whenever(repo.findById(1)).thenReturn(Optional.of(task))
+
+        val exception = assertThrows<ApplicationException> {
+            service.updateTaskCompletion(1, true, "other-user")
+        }
+
+        assertEquals("Not authorized to update this task", exception.message)
     }
 }

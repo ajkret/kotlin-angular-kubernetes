@@ -17,6 +17,8 @@ spec:
       labels:
         app: mysql-app
     spec:
+      serviceAccountName: mysql-sa
+      automountServiceAccountToken: false
       containers:
         - name: mysql-app-container
           image: mysql:8.0

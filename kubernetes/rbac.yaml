@@ -1,0 +1,261 @@
+# ==============================================================================
+# 1. Workload ServiceAccounts (Pod-Level Least Privilege)
+# ==============================================================================
+# None of the application workloads need to call the Kubernetes API.
+# Dedicated ServiceAccounts with automountServiceAccountToken: false ensure no
+# Kubernetes API credential is mounted inside application containers.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: todo-backend-sa
+  namespace: todo
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: todo-frontend-sa
+  namespace: todo
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keycloak-sa
+  namespace: todo
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mysql-sa
+  namespace: todo
+automountServiceAccountToken: false
+
+# ==============================================================================
+# 2. Persona Demo ServiceAccounts (for kubeconfig context testing)
+# ==============================================================================
+# Used together with `kubectl create token` (short-lived tokens) to test real
+# RBAC enforcement via `kubectl --context=todo-developer` vs `--context=todo-admin`.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: todo-developer-user
+  namespace: todo
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: todo-admin-user
+  namespace: todo
+automountServiceAccountToken: false
+
+# ==============================================================================
+# 3. Developer Profile (todo-developer)
+# ==============================================================================
+# CAN:
+#   - Manage application workloads (Deployments, ReplicaSets, Services, ConfigMaps)
+#   - Debug pods (get/list/watch/delete pods, logs, port-forward, events)
+#   - Manage application routing (HTTPRoutes)
+#   - Inspect (read-only) Gateways, GatewayClasses, SecurityPolicies, and PVCs
+#
+# CANNOT (denied by Kubernetes RBAC default-deny):
+#   - Read, create, update, or delete Secrets (db-secret, todo-tls-secret)
+#   - Modify Gateways (ports, TLS certificates, allowedRoutes)
+#   - Modify or delete SecurityPolicies (JWT validation rules)
+#   - Modify RBAC (Roles, RoleBindings, ServiceAccounts)
+#   - Delete PersistentVolumeClaims or access PersistentVolumes
+#   - Access any other namespace (e.g., kube-system, envoy-gateway-system, fin-radar)
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: todo-developer
+  namespace: todo
+rules:
+  # Application deployments, services, and autoscaling
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["services", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Pod troubleshooting and restarts (no exec by default; no secrets!)
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+  # Application routing (Gateway API HTTPRoutes)
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Read-only visibility into Gateway, SecurityPolicy, and PVCs
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gateways"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["gateway.envoyproxy.io"]
+    resources: ["securitypolicies"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: todo-developer-cluster-reader
+rules:
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gatewayclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["todo"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: todo-developer-binding
+  namespace: todo
+subjects:
+  # Works with `kubectl --as=alice --as-group=todo-developers` or OIDC groups
+  - kind: Group
+    name: todo-developers
+    apiGroup: rbac.authorization.k8s.io
+  # Works with demo kubeconfig context generated from todo-developer-user token
+  - kind: ServiceAccount
+    name: todo-developer-user
+    namespace: todo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: todo-developer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: todo-developer-cluster-binding
+subjects:
+  - kind: Group
+    name: todo-developers
+    apiGroup: rbac.authorization.k8s.io
+  - kind: ServiceAccount
+    name: todo-developer-user
+    namespace: todo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: todo-developer-cluster-reader
+
+# ==============================================================================
+# 4. Admin Profile (todo-admin)
+# ==============================================================================
+# Full administrative control over the `todo` namespace (including Secrets,
+# Gateway, SecurityPolicy, RBAC, ServiceAccounts, and storage) plus cluster-level
+# GatewayClass and PersistentVolume management—while remaining scoped out of
+# unrelated namespaces (kube-system, envoy-gateway-system, fin-radar).
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: todo-admin
+  namespace: todo
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - pods/exec
+      - pods/portforward
+      - services
+      - configmaps
+      - secrets
+      - serviceaccounts
+      - persistentvolumeclaims
+      - events
+    verbs: ["*"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets"]
+    verbs: ["*"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["*"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["*"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gateways", "httproutes", "referencegrants"]
+    verbs: ["*"]
+  - apiGroups: ["gateway.envoyproxy.io"]
+    resources: ["securitypolicies", "backendtrafficpolicies", "clienttrafficpolicies", "envoyproxies"]
+    verbs: ["*"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: todo-admin-cluster
+rules:
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gatewayclasses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["todo"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: todo-admin-binding
+  namespace: todo
+subjects:
+  - kind: Group
+    name: todo-admins
+    apiGroup: rbac.authorization.k8s.io
+  - kind: ServiceAccount
+    name: todo-admin-user
+    namespace: todo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: todo-admin
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: todo-admin-cluster-binding
+subjects:
+  - kind: Group
+    name: todo-admins
+    apiGroup: rbac.authorization.k8s.io
+  - kind: ServiceAccount
+    name: todo-admin-user
+    namespace: todo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: todo-admin-cluster

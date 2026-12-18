@@ -1,5 +1,8 @@
 # Traefik ForwardAuth JWT Validation Service
 
+Notice: this is a simple demonstration service and not intended for production use. It is *discontinued* and has been replaced by the [Kubernetes API Gateway](https://kubernetes.io/docs/concepts/services-networking/gateway/).
+
+
 This microservice acts as an authentication gatekeeper for Traefik Ingress. It implements a token verification endpoint designed specifically to work with Traefik's **ForwardAuth** middleware, offloading cryptographic JWT signature verification and authorization checks from backend microservices to the cluster ingress edge.
 
 ---

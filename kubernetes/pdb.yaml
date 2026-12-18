@@ -1,0 +1,25 @@
+# PodDisruptionBudgets guarantee at least 1 replica of each stateless tier stays
+# available during voluntary disruptions (node drains, cluster upgrades).
+# Managed by todo-admin; read-only for todo-developer.
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: todo-list-pdb
+  namespace: todo
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: todo-list-app
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: todo-list-web-pdb
+  namespace: todo
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: todo-list-web

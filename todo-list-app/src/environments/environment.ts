@@ -1,5 +1,5 @@
 export const environment = {
   production: false,
-  apiUrl: 'http://traefik.todo.localdev.me/api',
-  authenticationUrl: 'http://traefik.auth.localdev.me/realms/myrealm/protocol/openid-connect/token'
-}
+  apiUrl: 'http://todo.localtest.me:8080/api',
+  authenticationUrl: 'http://auth.localtest.me:8080/realms/myrealm/protocol/openid-connect/token'
+};

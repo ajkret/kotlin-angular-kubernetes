@@ -34,4 +34,27 @@ class TodoService(val repository: TaskRepository, val userRepository: UserReposi
         val newTask = repository.save(task)
         return newTask.id ?: 0
     }
+
+    fun deleteTask(id: Int, username: String? = null) {
+        val task = repository.findById(id)
+            .orElseThrow { ApplicationException("Task not found") }
+
+        if (!username.isNullOrBlank() && task.user?.username != username) {
+            throw ApplicationException("Not authorized to delete this task")
+        }
+
+        repository.delete(task)
+    }
+
+    fun updateTaskCompletion(id: Int, completed: Boolean, username: String? = null): Task {
+        val task = repository.findById(id)
+            .orElseThrow { ApplicationException("Task not found") }
+
+        if (!username.isNullOrBlank() && task.user?.username != username) {
+            throw ApplicationException("Not authorized to update this task")
+        }
+
+        task.completed = completed
+        return repository.save(task)
+    }
 }

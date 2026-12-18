@@ -29,7 +29,7 @@ export class TaskService {
     return new Date();
   }
 
-  refreshTaskListForUser(): Observable<Task[]> {
+  refreshTaskListForUser(includeCompleted: boolean = false): Observable<Task[]> {
     const username = this.authService.loggedUser?.id;
     if (!username) {
       return throwError(() => new Error('User is not authenticated'));
@@ -39,7 +39,7 @@ export class TaskService {
       headers: new HttpHeaders().set('Content-Type', 'application/json'),
       params: new HttpParams()
         .set('username', username)
-        .set('completed', 'false')
+        .set('completed', String(includeCompleted))
     };
 
     return this.http.get<Task[]>(`${environment.apiUrl}/todo`, options)
@@ -73,5 +73,16 @@ export class TaskService {
     };
 
     return this.http.post<number>(`${environment.apiUrl}/todo`, body, options);
+  }
+
+  deleteTask(id: number): Observable<void> {
+    return this.http.delete<void>(`${environment.apiUrl}/todo/${id}`);
+  }
+
+  updateTaskCompleted(id: number, completed: boolean): Observable<Task> {
+    const options = {
+      headers: new HttpHeaders().set('Content-Type', 'application/json')
+    };
+    return this.http.patch<Task>(`${environment.apiUrl}/todo/${id}`, { completed }, options);
   }
 }

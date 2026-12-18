@@ -1,0 +1,90 @@
+# HTTPRoutes define application-level HTTP routing rules attached to todo-gateway.
+# Managed by todo-developer (and todo-admin).
+#
+# Notice how Gateway API replaces vendor-specific Traefik CRDs/Middlewares:
+# - Path precedence (/api vs /) is built into the spec (no manual priority: 100 needed)
+# - StripPrefix middleware -> standard Gateway API URLRewrite filter
+# - CORS middleware -> standard Gateway API CORS filter
+# - ForwardAuth middleware -> attached externally via admin-owned SecurityPolicy
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: todo-api-route
+  namespace: todo
+spec:
+  parentRefs:
+    - name: todo-gateway
+  hostnames:
+    - todo.localtest.me
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      filters:
+        - type: CORS
+          cors:
+            allowOrigins:
+              - "http://todo.localtest.me:8080"
+              - "https://todo.localtest.me:8443"
+              - "http://localhost:4200"
+            allowMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowHeaders:
+              - Authorization
+              - Content-Type
+              - Accept
+            allowCredentials: true
+            maxAge: 600
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: todo-list-svc
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: todo-frontend-route
+  namespace: todo
+spec:
+  parentRefs:
+    - name: todo-gateway
+  hostnames:
+    - todo.localtest.me
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: todo-list-web-svc
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: keycloak-route
+  namespace: todo
+spec:
+  parentRefs:
+    - name: todo-gateway
+  hostnames:
+    - auth.localtest.me
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: keycloak-svc
+          port: 80

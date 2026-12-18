@@ -11,6 +11,7 @@ import {AuthService} from "../../auth/auth.service";
 export class TaskListComponent implements OnInit {
   tasks: Task[] = [];
   isLoading = false;
+  showCompleted = false;
   errorMessage: string | null = null;
 
   constructor(private authService: AuthService, private taskService: TaskService) {
@@ -24,7 +25,7 @@ export class TaskListComponent implements OnInit {
     this.isLoading = true;
     this.errorMessage = null;
 
-    this.taskService.refreshTaskListForUser().subscribe({
+    this.taskService.refreshTaskListForUser(this.showCompleted).subscribe({
       next: (tasks) => {
         this.tasks = tasks;
         this.isLoading = false;
@@ -40,17 +41,60 @@ export class TaskListComponent implements OnInit {
     this.loadTasks();
   }
 
+  toggleShowCompleted() {
+    this.showCompleted = !this.showCompleted;
+    this.loadTasks();
+  }
+
   toggleCompleted(index: number) {
-    if (this.tasks[index]) {
-      // Toggle local state
-      this.tasks[index].completed = !this.tasks[index].completed;
+    const task = this.tasks[index];
+    if (!task) {
+      return;
     }
+
+    const previousState = task.completed;
+    const nextState = !previousState;
+    task.completed = nextState;
+
+    if (task.id == null) {
+      return;
+    }
+
+    this.errorMessage = null;
+    this.taskService.updateTaskCompleted(task.id, nextState).subscribe({
+      next: (updated) => {
+        task.completed = updated.completed;
+      },
+      error: (err) => {
+        task.completed = previousState;
+        this.errorMessage = err?.error || err?.message || 'Failed to update task status. Please try again.';
+      }
+    });
   }
 
   deleteTask(index: number) {
-    if (index >= 0 && index < this.tasks.length) {
-      this.tasks.splice(index, 1);
+    if (index < 0 || index >= this.tasks.length) {
+      return;
     }
+
+    const task = this.tasks[index];
+    if (task.id == null) {
+      this.tasks.splice(index, 1);
+      return;
+    }
+
+    this.errorMessage = null;
+    this.taskService.deleteTask(task.id).subscribe({
+      next: () => {
+        const currentIndex = this.tasks.findIndex(t => t.id === task.id);
+        if (currentIndex !== -1) {
+          this.tasks.splice(currentIndex, 1);
+        }
+      },
+      error: (err) => {
+        this.errorMessage = err?.error || err?.message || 'Failed to delete task. Please try again.';
+      }
+    });
   }
 
   isOverdue(dueTo: Date | string, completed: boolean): boolean {
